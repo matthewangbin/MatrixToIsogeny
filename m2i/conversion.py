@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from sage.all import ZZ, vector
 from .backend.kgseg import D, high, kg, coords, star
 from .geometry import EvaluateBlocks, ModelFromBlocks, Marking
-from .matrices import ConversionFailure, action, check_level, integral, recover_parameters
+from .matrices import ConversionFailure, action, check_level, integral, integer, recover_parameters
 
 
 @dataclass(frozen=True)
@@ -63,10 +63,18 @@ class Isogeny:
         return self.marking.evaluate_aux(pair, field=field, embed=embed)
 
 
-def MatrixToIsogeny(M, s=D, *, certificate=None, marking=None, **options):
-    """Forward conversion, including fresh search, checked replay or marking reuse."""
+def MatrixToIsogeny(M, s=D, *, N=None, H_B=None, certificate=None, marking=None, **options):
+    """Evaluate M at order s, optionally checking the claimed degree and polarization.
+
+    N and H_B are consistency checks. We recover both from M on every path,
+    including certificate replay and reuse of an existing marking.
+    """
     s, M = check_level(s), integral(M)
-    N, H = recover_parameters(M)
+    degree, H = recover_parameters(M)
+    if N is not None and integer(N) != degree:
+        raise ValueError("N does not match the reduced degree of M")
+    if H_B is not None and integral(H_B) != H:
+        raise ValueError("H_B does not match the polarization recovered from M")
     if marking is not None:
         if certificate is not None or options:
             raise ValueError("a cached marking excludes search and replay options")
@@ -82,7 +90,7 @@ def MatrixToIsogeny(M, s=D, *, certificate=None, marking=None, **options):
         raise ConversionFailure("the lift rule failed its composition check")
     W = marking.F_B * action(M, s)
     J = high.J4.change_ring(W.base_ring())
-    if W.T * J * W != N * J:
+    if W.T * J * W != degree * J:
         raise ConversionFailure("the original map failed its pairing check")
     W.set_immutable()
-    return Isogeny(M, N, marking, Y, W)
+    return Isogeny(M, degree, marking, Y, W)

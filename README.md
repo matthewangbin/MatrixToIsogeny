@@ -2,9 +2,9 @@
 
 SageMath 10.8 reference implementation for *Shorter Isogeny Chains from E₀² and Evaluation of Polarized Isogenies from Matrices*.
 
-Given an integral quaternion matrix `M` on the marked product E₀², the program computes a model of the codomain and the signed action of the **original** isogeny on a requested torsion basis. The result also keeps an auxiliary chain and a rule for evaluating the original isogeny when a suitable lift is supplied.
+Given an integral quaternion matrix `M` on the marked product E₀², the program computes a model of the codomain and the signed action of the **original** isogeny on a requested torsion basis. For an arbitrary point, the program retains the auxiliary chain and accepts a lift supplied by the caller.
 
-The fixed experimental instance uses `p = 19·2^165 − 1`, `D = 2^165` and `E₀ : y² = x³ + x`. All required arithmetic modules are included. There is no separate C extension or dependency on a checkout of SQIsignD2.
+The fixed experimental instance uses `p = 19·2^165 − 1`, `D = 2^165` and `E₀ : y² = x³ + x`. All required arithmetic modules are included. SageMath 10.8 supplies the dependencies.
 
 ## Quick start
 
@@ -12,7 +12,7 @@ Run these commands at the repository root in an activated **SageMath 10.8** envi
 
 ```sh
 python -c "from sage.env import SAGE_VERSION; print(SAGE_VERSION)"
-python -m unittest -v tests.test_forward
+python -m unittest -v tests.test_forward tests.test_io
 sage demo.sage
 ```
 
@@ -22,7 +22,7 @@ The demo generates a non-product input, prints the actual genus-two curve, and e
 load("MatrixToIsogeny.sage")
 M = sample_matrix(20261229)
 N, H = recover_parameters(M)
-phi = MatrixToIsogeny(M, 4*D)
+phi = MatrixToIsogeny(M, 4*D, N=N, H_B=H)
 print(phi.B)
 print(phi.h, phi.marking.lengths)
 print(phi.F_B)
@@ -30,6 +30,8 @@ print(phi.action)
 print(phi.torsion([1, 0, 0, 0]))
 print(phi.image([1, 0, 0, 0]))
 ```
+
+The only required input is `M`. The two optional keywords `N` and `H_B` let you compare a known reduced degree or polarization with the values recovered from `M`. A mismatch raises `ValueError` before the search, certificate replay or reuse of a stored marking. Omit both keywords for a matrix alone.
 
 The order argument is the **actual order** `s` dividing `4*D`. For example, pass `4` for four-torsion. Coordinates are ordered as `(u1,u2,v1,v2)`, meaning the point `(u1 R1 + v1 R2, u2 R1 + v2 R2)` at the requested level. The four columns of `phi.action` are expressed in the public basis of the codomain. For the identity polarization the codomain is the pair of elliptic curves.
 
@@ -40,11 +42,15 @@ python -m m2i --input examples/input.json --level 4D > result.json
 python -m m2i --input result.json --level D --summary
 ```
 
-The first command takes a matrix alone. The second checks and replays the same auxiliary certificate at another level. Each matrix is a two-by-two array. Each entry contains four exact integers in the ordered basis
+The first command reads the example matrix. The second recomputes the output at level `D` using the same auxiliary chain certificate. The new level is specified by `--level`, which defaults to `D`.
 
-$$1,\quad i,\quad (i+j)/2,\quad (1+ij)/2.$$
+A full record is a JSON object. Use a reader that preserves arbitrary-precision integers.
 
-Use a JSON reader with arbitrary-precision integers. The optional fields `X` and `h` must appear together. All outputs are recomputed from these inputs. The JSON result gives the canonical 128-byte model encoding in hexadecimal (or `product`), the certificate, the marking, and the action. To work with actual points and maps, use the in-memory API. Saved records include the input matrix and should only be used with test data.
+- `M` is required. It is a two-by-two array of four-tuples of integers in the ordered basis $1, i, (i+j)/2, (1+ij)/2$.
+- `N` is an optional integer. `H_B` is an optional matrix with the same encoding as `M`. The program checks each supplied value against `M`. Older full records without `H_B` remain valid.
+- `X` and `h` must appear together. With both fields present, the program checks the certificate and recomputes the geometric data. The saved `s`, `F_B`, `action` and curve encoding are outputs of the previous run and are ignored on input.
+
+A successful full record includes `H_B`, the certificate, the marking matrix `F_B`, the torsion matrix `action` and the canonical 128-byte model encoding in hexadecimal (or `product`). The `--summary` flag omits the matrices, so a summary cannot be used for replay. To work with actual points and maps, use the in-memory API. Full records contain the input matrix and should only be used with test data.
 
 ## Match the algorithms to the code
 
@@ -81,7 +87,9 @@ python -m tests.levels
 python -m m2i --seed 20261229 --count 10 --level 4D --summary > checks.jsonl
 ```
 
-The quick tests include a planted example and its neighbour for the walk variant, a nonfree length-417 certificate that must fail before geometry, invalid inputs, the product branch and half-integral entries. These are regression fixtures. The geometry test also uses a point of order 19 to exercise the lift rule. The levels test compares the same certificate at orders 4, D, 2D and 4D.
+The unit tests cover the product branch, half-integral entries, the walk fixtures and a length-417 certificate rejected before geometry. The input tests check claimed values of `N` and `H_B`, incomplete certificates and replay at a different level. The geometry test uses a point of order 19 to exercise the lift rule.
+
+By default, `tests.levels` uses the first seed to compare the curve encoding, the marking and the original action at orders 4, D, 2D and 4D. To check every positive divisor of 4D, run `python -m tests.levels --all-levels`. This slow test evaluates one reference at 4D and replays its certificate at all 167 smaller orders. Use `--seed` to choose a different input.
 
 In the SageMath 10.8 run reported in Section 6, all ten direct conversions completed with six blocks. The observed lengths were 409, 410, 414, 408, 406, 409, 414, 409, 407 and 408. The mean was 409.4. Each conversion checked the pairing identities and evaluated the retained signed auxiliary map on four basis points. These observations concern one parameter and sample distribution. They do not establish the heuristic length bound or a general success rate. Timing in the CLI includes the conversion and its consistency checks, excluding imports, test-input generation and JSON serialization.
 

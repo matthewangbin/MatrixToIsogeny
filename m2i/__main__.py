@@ -7,7 +7,7 @@ from time import perf_counter
 from sage.all import set_random_seed
 from . import D, MatrixToIsogeny, Certificate, decode, encode, sample_matrix
 from .backend.kgseg import kg
-from .matrices import check_level
+from .matrices import check_level, integer
 
 
 def order(arg):
@@ -26,8 +26,16 @@ def trial(args, seed, output):
     options = {}
     if args.input:
         data = json.loads(args.input.read_text(encoding="utf8"))
+        if not isinstance(data, dict) or "M" not in data:
+            raise ValueError("expected a JSON object containing M")
         M = decode(data["M"])
-        if "X" in data or "h" in data:
+        if "N" in data:
+            options["N"] = integer(data["N"])
+        if "H_B" in data:
+            options["H_B"] = decode(data["H_B"])
+        if ("X" in data) != ("h" in data):
+            raise ValueError("supply X and h together")
+        if "X" in data:
             options["certificate"] = Certificate(decode(data["X"]), data["h"])
     else:
         M = sample_matrix(seed)
@@ -51,7 +59,7 @@ def trial(args, seed, output):
         codomain=kg.encode_surface(marking.B).hex() if marking.steps else "product",
     )
     if not args.summary:
-        output.update(M=encode(M), **marking.certificate.as_dict())
+        output.update(M=encode(M), H_B=encode(marking.H), **marking.certificate.as_dict())
         output.update(
             F_B=[list(map(int, row)) for row in result.F_B.rows()],
             action=[list(map(int, row)) for row in result.action.rows()],
@@ -60,7 +68,9 @@ def trial(args, seed, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, help="JSON containing M and optionally X and h")
+    parser.add_argument(
+        "--input", type=Path, help="JSON with M, optional N and H_B, and an optional pair X and h"
+    )
     parser.add_argument(
         "--level", type=order, default=D, help="order s, e.g. 4, 2^45, D, 2D or 4D"
     )
