@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.sage.py
+.sage/
+.ruff_cache/
+*.log
+*.jsonl
+*.csv
+.venv/
+.DS_Store
